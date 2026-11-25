@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulasi 3D Sinora — Pirolisis Induksi & Bio-Beads</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { background: #0c121c; color: #e6edf3; overflow: hidden; height: 100vh; width: 100vw; }
+    #canvas-container { position: fixed; inset: 0; z-index: 1; }
+
+    .panel {
+      position: fixed; top: 16px; right: 16px; width: 286px; z-index: 10;
+      background: rgba(15, 23, 36, 0.86); border: 1px solid rgba(148, 163, 184, 0.22);
+      backdrop-filter: blur(12px); border-radius: 14px; padding: 14px;
+      display: flex; flex-direction: column; gap: 11px; max-height: calc(100vh - 95px); overflow-y: auto;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    body.record-mode .panel { opacity: 0; pointer-events: none; transform: translateX(12px); }
+
+    .section-title { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.8px; color: #7dd3fc; font-weight: 700; margin-bottom: 3px; }
+    .control-group { display: flex; flex-direction: column; gap: 3px; }
+    .control-label { display: flex; justify-content: space-between; font-size: 11.5px; color: #cbd5e1; }
+    input[type="range"] { width: 100%; accent-color: #38bdf8; cursor: pointer; }
+
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    button.action-btn {
+      border: none; border-radius: 9px; padding: 8px 10px; font-size: 11.5px; font-weight: 700;
+      cursor: pointer; transition: transform 0.15s ease;
+    }
+    button.action-btn:active { transform: scale(0.97); }
+    .btn-start { background: #16a34a; color: #fff; }
+    .btn-stop { background: #dc2626; color: #fff; }
+    .btn-auto { grid-column: span 2; background: #2563eb; color: #fff; }
+    .btn-reset { grid-column: span 2; background: #334155; color: #e2e8f0; }
+
+    .telemetry {
+      background: rgba(2, 6, 23, 0.72); border: 1px solid rgba(71, 85, 105, 0.4);
+      border-radius: 10px; padding: 9px 10px; font-size: 11px; line-height: 1.55;
+    }
+    .telemetry .row { display: flex; justify-content: space-between; }
+    .telemetry .val { font-weight: 700; color: #38bdf8; }
+    .telemetry .hot { color: #fb923c; }
+    .telemetry .good { color: #4ade80; }
+
+    .record-toggle {
+      position: fixed; bottom: 16px; right: 16px; z-index: 20;
+      background: rgba(15, 23, 36, 0.9); color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 10px;
+      padding: 8px 13px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+
+    .subtitle-box {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 15;
+      max-width: 760px; width: calc(100% - 170px);
+      background: rgba(9, 14, 23, 0.88); border: 1px solid rgba(56, 189, 248, 0.3);
+      backdrop-filter: blur(10px); border-radius: 12px; padding: 10px 18px; text-align: center;
+    }
+    .subtitle-text { font-size: 13px; color: #f1f5f9; line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div class="panel">
+    <div>
+      <div class="section-title">Parameter Input</div>
+      <div class="control-group">
+        <div class="control-label"><span>Intensitas Surya</span><span id="sunVal">85%</span></div>
+        <input id="sunSlider" type="range" min="10" max="100" value="85" />
+      </div>
+      <div class="control-group">
+        <div class="control-label"><span>Sekam & Jerami</span><span id="huskVal">75%</span></div>
+        <input id="huskSlider" type="range" min="10" max="100" value="75" />
+      </div>
+      <div class="control-group">
+        <div class="control-label"><span>Cairan Tahu & Perekat</span><span id="liquidVal">70%</span></div>
+        <input id="liquidSlider" type="range" min="10" max="100" value="70" />
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="action-btn btn-start" id="startBtn">▶ START</button>
+      <button class="action-btn btn-stop" id="stopBtn">■ STOP</button>
+      <button class="action-btn btn-auto" id="autoBtn">🎬 Alur Otomatis</button>
+      <button class="action-btn btn-reset" id="resetBtn">↺ Reset</button>
+    </div>
+
+    <div class="telemetry">
+      <div class="section-title">Panel Kontrol & IoT</div>
+      <div class="row"><span>Status:</span><span class="val" id="statusText">STANDBY</span></div>
+      <div class="row"><span>Emisi Gas (Anoksik):</span><span class="val good" id="emissionText">NOL / BEBAS ASAP</span></div>
+      <div class="row"><span>Baterai Surya:</span><span class="val good" id="batteryText">96%</span></div>
+      <div class="row"><span>Suhu Internal:</span><span class="val hot" id="tempText">28°C</span></div>
+      <div class="row"><span>Cuka Kayu (Closed-Loop):</span><span class="val" id="woodVinegarText">0.0 L</span></div>
+      <div class="row"><span>Bio-Beads Pori Mikro:</span><span class="val good" id="beadsText">0 butir</span></div>
+      <div class="row"><span>Kelembaban Tanah:</span><span class="val" id="moistureText">42%</span></div>
+      <div class="row"><span>Respons Irigasi:</span><span class="val" id="irrigationText">SIAGA</span></div>
+    </div>
+  </div>
+
+  <div class="subtitle-box">
+    <div class="subtitle-text" id="subText">Ditenagai panel surya & terhubung IoT: sekam, jerami, dan cairan tahu/perekat diaduk di mixer basah, dipirolisis induksi anoksik bebas asap, dicetak (pelletizer & roller/shaper), diaktivasi menjadi bio-beads pori mikro dengan kondensasi cuka kayu, lalu diaplikasikan ke tanah dengan pemantauan sensor kelembaban.</div>
+  </div>
+
+  <button class="record-toggle" id="recordBtn">🎥 Mode Rekam</button>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0c121c);
+    scene.fog = new THREE.FogExp2(0x0c121c, 0.014);
+
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 160);
+    camera.position.set(1.5, 6.2, 24.0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    container.appendChild(renderer.domElement);
+
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.set(0.9, 2.5, 0);
+
+    scene.add(new THREE.AmbientLight(0xdbeafe, 0.45));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    keyLight.position.set(14, 22, 16);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0x7dd3fc, 0.55);
+    fillLight.position.set(-14, 9, -12);
+    scene.add(fillLight);
+
+    function createPoreTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 440; i++) {
+        const x = Math.random() * 256;
+        const y = Math.random() * 256;
+        const r = 1 + Math.random() * 4.5;
+        ctx.fillStyle = Math.random() > 0.35 ? '#070709' : '#2e2e34';
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 2);
+      return tex;
+    }
+    const poreTex = createPoreTexture();
+
+    // Ground & Soil Application Zone
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(70, 70),
+      new THREE.MeshStandardMaterial({ color: 0x161f2c, roughness: 0.9, metalness: 0.05 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    const soilBed = new THREE.Mesh(
+      new THREE.BoxGeometry(5.6, 0.35, 3.2),
+      new THREE.MeshStandardMaterial({ color: 0x3b2818, roughness: 0.96, metalness: 0.02 })
+    );
+    soilBed.position.set(11.8, 0.175, 0.8);
+    soilBed.receiveShadow = true;
+    scene.add(soilBed);
+
+    const plantMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.65 });
+    for (let i = -2; i <= 2; i++) {
+      const stemGroup = new THREE.Group();
+      stemGroup.position.set(11.8 + i * 1.0, 0.35, 0.8);
+      for (let b = 0; b < 4; b++) {
+        const blade = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.95, 6), plantMat);
+        blade.position.y = 0.45;
+        blade.rotation.z = (b - 1.5) * 0.25;
+        blade.rotation.x = Math.sin(b) * 0.18;
+        blade.castShadow = true;
+        stemGroup.add(blade);
+      }
+      scene.add(stemGroup);
+    }
+
+    // Materials
+    const aluMat = new THREE.MeshStandardMaterial({ color: 0xb8c4d0, metalness: 0.84, roughness: 0.26 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.76, roughness: 0.34 });
+    const darkChassisMat = new THREE.MeshStandardMaterial({ color: 0x263040, metalness: 0.68, roughness: 0.42 });
+    const solarCellMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, metalness: 0.62, roughness: 0.2, emissive: 0x091336 });
+    const liquidMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, transparent: true, opacity: 0.78, roughness: 0.14 });
+    const vinegarMat = new THREE.MeshStandardMaterial({ color: 0x92400e, transparent: true, opacity: 0.84, roughness: 0.18 });
+    const copperCoilMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.88, roughness: 0.22, emissive: 0x000000 });
+    const bioBeadMat = new THREE.MeshStandardMaterial({
+      color: 0x222226, map: poreTex, bumpMap: poreTex, bumpScale: 0.06, roughness: 0.92, metalness: 0.06
+    });
+    const statusLedMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.8 });
+    const signalPulseMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+    const rig = new THREE.Group();
+    scene.add(rig);
+
+    function addPipe(p1, p2, r = 0.075, mat = aluMat) {
+      const v1 = new THREE.Vector3(...p1);
+      const v2 = new THREE.Vector3(...p2);
+      const len = v1.distanceTo(v2);
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 14), mat);
+      mesh.position.copy(v1).add(v2).multiplyScalar(0.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v2.clone().sub(v1).normalize());
+      mesh.castShadow = true;
+      rig.add(mesh);
+      return mesh;
+    }
+
+    function addFlange(pos, r = 0.16, mat = steelMat) {
+      const f = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.07, 18), mat);
+      f.position.set(...pos);
+      f.castShadow = true;
+      rig.add(f);
+      return f;
+    }
+
+    // Frame & Gable Roof
+    const postX = [-9.2, -3.6, 2.2, 8.6];
+    const postZ = [-2.1, 2.1];
+    postX.forEach(x => postZ.forEach(z => addPipe([x, 0, z], [x, 6.0, z], 0.095, aluMat)));
+
+    postZ.forEach(z => {
+      addPipe([-9.6, 6.0, z], [-0.3, 7.5, z], 0.085, aluMat);
+      addPipe([-0.3, 7.5, z], [9.0, 6.0, z], 0.085, aluMat);
+      addPipe([-6.4, 6.0, z], [-6.4, 6.52, z], 0.05, steelMat);
+      addPipe([5.4, 6.0, z], [5.4, 6.58, z], 0.05, steelMat);
+    });
+    addPipe([-9.6, 6.0, -2.1], [-9.6, 6.0, 2.1], 0.08, aluMat);
+    addPipe([-0.3, 7.5, -2.1], [-0.3, 7.5, 2.1], 0.09, aluMat);
+    addPipe([9.0, 6.0, -2.1], [9.0, 6.0, 2.1], 0.08, aluMat);
+
+    // Monocrystalline Solar Panels + Power Cable + Heat Vents
+    const leftSolar = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.11, 3.6), solarCellMat);
+    leftSolar.position.set(-4.95, 6.92, 0);
+    leftSolar.rotation.z = 0.158;
+    leftSolar.castShadow = true;
+    rig.add(leftSolar);
+
+    const rightSolar = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.11, 3.6), solarCellMat);
+    rightSolar.position.set(4.35, 6.92, 0);
+    rightSolar.rotation.z = -0.158;
+    rightSolar.castShadow = true;
+    rig.add(rightSolar);
+
+    // Power feed from solar roof to control panel & power management
+    addPipe([-3.6, 6.3, -1.2], [-3.6, 3.8, -1.2], 0.04, darkChassisMat);
+    addPipe([-3.6, 3.8, -1.2], [-1.3, 3.8, -1.2], 0.04, darkChassisMat);
+    addPipe([-1.3, 3.8, -1.2], [-1.3, 2.8, -0.1], 0.04, darkChassisMat);
+
+    for (let i = -7; i <= 7; i++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.9), steelMat);
+      slat.position.set(i * 0.95, 6.35, 1.35);
+      rig.add(slat);
+    }
+
+    // Input Hopper + Liquid Tank + Wet Mixer
+    const hopper = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 0.42, 1.65, 24, 1, true), steelMat);
+    hopper.position.set(-7.1, 4.3, 0.2);
+    hopper.castShadow = true;
+    rig.add(hopper);
+
+    const tank = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.78, 0.78, 1.75, 24),
+      new THREE.MeshPhysicalMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.34, roughness: 0.1 })
+    );
+    tank.position.set(-5.0, 4.35, 0.2);
+    rig.add(tank);
+
+    const tankLiquid = new THREE.Mesh(new THREE.CylinderGeometry(0.71, 0.71, 1.2, 20), liquidMat);
+    tankLiquid.position.set(-5.0, 4.05, 0.2);
+    rig.add(tankLiquid);
+
+    const mixerHousing = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.55, 2.0), darkChassisMat);
+    mixerHousing.position.set(-6.1, 1.65, 0.1);
+    mixerHousing.castShadow = true;
+    rig.add(mixerHousing);
+
+    addPipe([-7.1, 3.5, 0.2], [-7.1, 2.42, 0.2], 0.12, steelMat);
+    addPipe([-5.0, 3.45, 0.2], [-5.5, 2.42, 0.2], 0.07, aluMat);
+
+    const mixerSpinner = new THREE.Group();
+    mixerSpinner.position.set(-6.1, 1.65, 1.12);
+    for (let i = 0; i < 4; i++) {
+      const paddle = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.92, 0.08), aluMat);
+      paddle.rotation.z = (i * Math.PI) / 2;
+      paddle.position.set(Math.cos(paddle.rotation.z) * 0.35, Math.sin(paddle.rotation.z) * 0.35, 0);
+      mixerSpinner.add(paddle);
+    }
+    rig.add(mixerSpinner);
+
+    // Back Maintenance Door & Power Management
+    const backDoor = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.4, 0.12), steelMat);
+    backDoor.position.set(-5.8, 1.85, -1.55);
+    rig.add(backDoor);
+
+    const powerBox = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.4, 0.25), darkChassisMat);
+    powerBox.position.set(1.2, 1.35, -1.55);
+    rig.add(powerBox);
+
+    // Control Panel + Cloud Antenna + Physical Status LEDs
+    const controlCabinet = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.9, 0.75), darkChassisMat);
+    controlCabinet.position.set(-1.3, 2.35, 0.25);
+    controlCabinet.castShadow = true;
+    rig.add(controlCabinet);
+
+    // Cloud module antenna
+    addPipe([-1.3, 3.8, 0.25], [-1.3, 4.55, 0.25], 0.035, aluMat);
+    const antennaTip = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 12), signalPulseMat);
+    antennaTip.position.set(-1.3, 4.6, 0.25);
+    rig.add(antennaTip);
+
+    // Physical Start/Stop/Status indicators
+    const startLed = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 12), statusLedMat);
+    startLed.position.set(-1.85, 1.55, 0.65);
+    rig.add(startLed);
+
+    const lcdCanvas = document.createElement('canvas');
+    lcdCanvas.width = 512;
+    lcdCanvas.height = 384;
+    const lcdCtx = lcdCanvas.getContext('2d');
+    const lcdTex = new THREE.CanvasTexture(lcdCanvas);
+    const lcdScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.82, 1.25), new THREE.MeshBasicMaterial({ map: lcdTex }));
+    lcdScreen.position.set(-1.3, 2.88, 0.64);
+    rig.add(lcdScreen);
+
+    function drawLcd(temp, status, sun, beads, moisture, emMode) {
+      lcdCtx.fillStyle = '#071422';
+      lcdCtx.fillRect(0, 0, 512, 384);
+      lcdCtx.strokeStyle = '#38bdf8';
+      lcdCtx.lineWidth = 6;
+      lcdCtx.strokeRect(10, 10, 492, 364);
+      lcdCtx.fillStyle = '#7dd3fc';
+      lcdCtx.font = 'bold 21px monospace';
+      lcdCtx.fillText('SINORA IOT & CLOUD PANEL', 24, 46);
+      lcdCtx.fillStyle = '#e2e8f0';
+      lcdCtx.font = '20px monospace';
+      lcdCtx.fillText(`STATUS : ${status}`, 24, 90);
+      lcdCtx.fillStyle = temp > 250 ? '#fb923c' : '#4ade80';
+      lcdCtx.fillText(`SUHU   : ${Math.round(temp)} C`, 24, 128);
+      lcdCtx.fillStyle = '#4ade80';
+      lcdCtx.fillText(`EMISI  : ${emMode}`, 24, 166);
+      lcdCtx.fillStyle = '#38bdf8';
+      lcdCtx.fillText(`SURYA  : ${sun}% | TANAH: ${moisture}%`, 24, 204);
+      lcdCtx.fillStyle = '#facc15';
+      lcdCtx.fillText(`BEADS  : ${Math.floor(beads)} BUTIR`, 24, 242);
+
+      lcdCtx.strokeStyle = '#38bdf8';
+      lcdCtx.lineWidth = 3;
+      lcdCtx.beginPath();
+      for (let x = 0; x < 450; x += 14) {
+        const y = 322 - Math.sin((x + performance.now() * 0.01) * 0.04) * (temp / 18);
+        if (x === 0) lcdCtx.moveTo(30 + x, y);
+        else lcdCtx.lineTo(30 + x, y);
+      }
+      lcdCtx.stroke();
+      lcdTex.needsUpdate = true;
+    }
+
+    // Anoxic Induction Reactor + Spiral Copper Coils + Closed-Loop Condenser
+    const reactorBase = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.0, 2.1), darkChassisMat);
+    reactorBase.position.set(3.2, 1.25, 0.0);
+    reactorBase.castShadow = true;
+    rig.add(reactorBase);
+
+    const reactorTube = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.98, 3.1, 28), steelMat);
+    reactorTube.rotation.z = Math.PI / 2;
+    reactorTube.position.set(3.2, 2.85, 0.0);
+    reactorTube.castShadow = true;
+    rig.add(reactorTube);
+
+    addFlange([1.65, 2.85, 0.0], 1.08);
+    addFlange([4.75, 2.85, 0.0], 1.08);
+
+    const coilGroup = new THREE.Group();
+    coilGroup.position.set(3.2, 2.85, 0.0);
+    for (let i = 0; i < 16; i++) {
+      const t = i / 15;
+      const angle = t * Math.PI * 8;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.06, 0.055, 10, 24), copperCoilMat);
+      ring.rotation.y = Math.PI / 2;
+      ring.position.x = -1.1 + t * 2.2;
+      ring.position.y = Math.sin(angle) * 0.02;
+      coilGroup.add(ring);
+    }
+    rig.add(coilGroup);
+
+    // Closed-loop condenser & wood vinegar jar
+    addPipe([3.2, 3.83, 0.0], [3.2, 5.0, -1.55], 0.075, aluMat);
+    addPipe([3.2, 5.0, -1.55], [5.4, 5.0, -1.55], 0.075, aluMat);
+    addPipe([5.4, 5.0, -1.55], [5.4, 3.35, -1.55], 0.075, aluMat);
+
+    const condenserVessel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.65, 0.65, 1.55, 22),
+      new THREE.MeshPhysicalMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.38, roughness: 0.12 })
+    );
+    condenserVessel.position.set(5.4, 2.45, -1.55);
+    rig.add(condenserVessel);
+
+    const vinegarFill = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.85, 20), vinegarMat);
+    vinegarFill.position.set(5.4, 2.1, -1.55);
+    rig.add(vinegarFill);
+
+    // Pelletizer + Roller/Shaper + Low-Temp Dryer/Activator
+    const pelletizer = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.2, 20), steelMat);
+    pelletizer.rotation.z = Math.PI / 2;
+    pelletizer.position.set(5.4, 1.35, 0.65);
+    pelletizer.castShadow = true;
+    rig.add(pelletizer);
+
+    const rollerShaper = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.9, 1.15), darkChassisMat);
+    rollerShaper.position.set(6.55, 1.35, 0.7);
+    rollerShaper.castShadow = true;
+    rig.add(rollerShaper);
+
+    const dryerActivator = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 1.65, 24), aluMat);
+    dryerActivator.rotation.z = Math.PI / 2 - 0.12;
+    dryerActivator.position.set(7.9, 1.35, 0.75);
+    dryerActivator.castShadow = true;
+    rig.add(dryerActivator);
+
+    // Subsurface Soil Moisture Sensor & Wireless Telemetry Pulses
+    const sensorHead = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.68, 0.34), steelMat);
+    sensorHead.position.set(13.6, 0.65, 0.8);
+    rig.add(sensorHead);
+    addPipe([13.6, 0.35, 0.8], [13.6, -0.45, 0.8], 0.06, darkChassisMat);
+
+    const wirelessPulses = [];
+    for (let i = 0; i < 6; i++) {
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 10), signalPulseMat);
+      dot.visible = false;
+      rig.add(dot);
+      wirelessPulses.push({ mesh: dot, offset: i / 6 });
+    }
+
+    // Flow Particles: Feed (0..18) & Porous Bio-Beads applied to soil (18..48)
+    const flowItems = [];
+    const feedMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.75 });
+    const feedGeo = new THREE.SphereGeometry(0.09, 8, 8);
+    const beadGeo = new THREE.SphereGeometry(0.145, 16, 16);
+
+    for (let i = 0; i < 48; i++) {
+      const isBead = i >= 18;
+      const m = new THREE.Mesh(isBead ? beadGeo : feedGeo, isBead ? bioBeadMat : feedMat);
+      m.visible = false;
+      m.castShadow = true;
+      rig.add(m);
+      flowItems.push({ mesh: m, offset: i / 48, isBead });
+    }
+
+    let running = false;
+    let autoFlow = false;
+    let temp = 28;
+    let battery = 96;
+    let vinegarL = 0;
+    let beadsTotal = 0;
+    let moisturePct = 42;
+
+    const sunSlider = document.getElementById('sunSlider');
+    const huskSlider = document.getElementById('huskSlider');
+    const liquidSlider = document.getElementById('liquidSlider');
+
+    sunSlider.oninput = () => document.getElementById('sunVal').textContent = `${sunSlider.value}%`;
+    huskSlider.oninput = () => document.getElementById('huskVal').textContent = `${huskSlider.value}%`;
+    liquidSlider.oninput = () => document.getElementById('liquidVal').textContent = `${liquidSlider.value}%`;
+
+    document.getElementById('startBtn').onclick = () => { running = true; };
+    document.getElementById('stopBtn').onclick = () => { running = false; autoFlow = false; };
+    document.getElementById('autoBtn').onclick = () => { running = true; autoFlow = true; };
+    document.getElementById('resetBtn').onclick = () => {
+      running = false; autoFlow = false;
+      temp = 28; battery = 96; vinegarL = 0; beadsTotal = 0; moisturePct = 42;
+      camera.position.set(1.5, 6.2, 24.0);
+      controls.target.set(0.9, 2.5, 0);
+    };
+    document.getElementById('recordBtn').onclick = () => document.body.classList.toggle('record-mode');
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.getElapsedTime();
+
+      const sun = Number(sunSlider.value);
+      const husk = Number(huskSlider.value);
+      const liquid = Number(liquidSlider.value);
+
+      solarCellMat.emissive.setRGB(0.02 * (sun / 100), 0.1 * (sun / 100), 0.26 * (sun / 100));
+      tankLiquid.scale.y = 0.4 + (liquid / 100) * 0.8;
+
+      if (running) {
+        if (autoFlow) {
+          const angle = elapsed * 0.22;
+          camera.position.x = Math.sin(angle) * 14.5 + 2.2;
+          camera.position.z = Math.cos(angle) * 16.5 + 4.0;
+          camera.position.y = 5.5 + Math.sin(elapsed * 0.35) * 1.4;
+          controls.target.set(1.8 + Math.sin(angle) * 2.5, 2.1, 0.2);
+        }
+
+        mixerSpinner.rotation.z -= dt * (2.2 + (husk + liquid) * 0.04);
+        dryerActivator.rotation.x += dt * 3.4;
+
+        const targetTemp = 120 + sun * 2.2 + husk * 1.1;
+        temp += (targetTemp - temp) * dt * 0.55;
+        battery = Math.min(100, Math.max(15, battery + (sun - 45) * dt * 0.03));
+        vinegarL += dt * ((husk + liquid) / 100) * 0.18;
+        beadsTotal += dt * ((husk + liquid) / 100) * (temp > 200 ? 15 : 4);
+        moisturePct = Math.min(82, Math.round(42 + (beadsTotal / 120) * 22));
+
+        flowItems.forEach(item => {
+          item.mesh.visible = true;
+          const p = (elapsed * 0.34 + item.offset) % 1;
+          if (!item.isBead) {
+            item.mesh.position.set(
+              -7.1 + p * 10.3,
+              4.1 - Math.sin(p * Math.PI) * 2.2,
+              0.2 + Math.sin(p * Math.PI * 2) * 0.35
+            );
+          } else {
+            item.mesh.position.set(
+              8.6 + p * 4.9,
+              1.35 - Math.pow(p, 1.35) * 0.95,
+              0.75 + Math.cos(p * Math.PI * 2 + item.offset * 10) * 0.95
+            );
+          }
+        });
+
+        // Wireless signal arc from soil sensor to control panel antenna
+        wirelessPulses.forEach(wp => {
+          wp.mesh.visible = true;
+          const t = (elapsed * 0.55 + wp.offset) % 1;
+          wp.mesh.position.set(
+            13.6 - t * 14.9,
+            0.9 + Math.sin(t * Math.PI) * 5.2 + t * 3.7,
+            0.8 - t * 0.55
+          );
+        });
+      } else {
+        temp += (28 - temp) * dt * 0.4;
+        flowItems.forEach(item => { item.mesh.visible = false; });
+        wirelessPulses.forEach(wp => { wp.mesh.visible = false; });
+      }
+
+      const heat = Math.max(0, Math.min(1, (temp - 80) / 380));
+      copperCoilMat.emissive.setRGB(heat * 0.95, heat * 0.22, 0.02);
+
+      const statusLabel = running ? (temp > 250 ? 'PIROLISIS ANOKSIK' : 'MIXER & PROSES') : 'STANDBY';
+      const emissionLabel = running ? 'RENDAH / BEBAS ASAP' : 'AMAN';
+      const irrigationLabel = moisturePct >= 55 ? 'TERTUNA / HEMAT AIR' : (running ? 'MEMANTAU' : 'SIAGA');
+
+      document.getElementById('statusText').textContent = statusLabel;
+      document.getElementById('emissionText').textContent = emissionLabel;
+      document.getElementById('batteryText').textContent = `${Math.round(battery)}%`;
+      document.getElementById('tempText').textContent = `${Math.round(temp)}°C`;
+      document.getElementById('woodVinegarText').textContent = `${vinegarL.toFixed(1)} L`;
+      document.getElementById('beadsText').textContent = `${Math.floor(beadsTotal)} butir`;
+      document.getElementById('moistureText').textContent = `${moisturePct}%`;
+      document.getElementById('irrigationText').textContent = irrigationLabel;
+
+      drawLcd(temp, statusLabel, sun, beadsTotal, moisturePct, emissionLabel);
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
